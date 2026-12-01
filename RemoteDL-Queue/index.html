@@ -28,6 +28,14 @@
     font: 16px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   input:focus { outline: none; border-color: #1f6feb; }
+  /* 分享文本常常好几十个字，用多行框粘贴和核对都方便 */
+  textarea#link {
+    width: 100%; background: #10131a; color: #e8eaed;
+    border: 1px solid #343a45; border-radius: 8px; padding: 10px 12px;
+    font: 16px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    resize: vertical; min-height: 68px; display: block;
+  }
+  textarea#link:focus { outline: none; border-color: #1f6feb; }
   .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   button {
     flex: 1 1 auto; min-width: 110px; padding: 9px 12px;
@@ -253,8 +261,8 @@
   <div class="card card-add">
     <h2>添加下载链接</h2>
     <div class="add-body" id="addBody">
-      <label for="link">http / https 直链</label>
-      <input type="text" id="link" placeholder="https://example.com/file.zip" inputmode="url">
+      <label for="link">下载链接 / 网盘分享文本</label>
+      <textarea id="link" rows="2" placeholder="https://example.com/file.zip&#10;也可以直接粘贴整段网盘分享文本，会自动挑出链接、标题和提取码"></textarea>
       <div class="row">
         <button id="btnAdd">加入队列</button>
       </div>
@@ -465,6 +473,56 @@
     return ts > 0 && (Date.now() - ts) <= OFFLINE_MS;
   }
   /** 标题用文件名：URL pathname 末段 decodeURIComponent，取不到退回整条链接。 */
+  /** 从整段粘贴文本里取出第一个 http(s) 链接（网盘分享文本里夹着中文说明也能认）。 */
+  function extractUrl(text) {
+    var m = /https?:\/\/[^\s"'<>（）()「」【】\[\]，。；、！,;]+/i.exec(String(text || ''));
+    if (!m) return '';
+    return m[0].replace(/[)\]｝}>,，。；、:！!？?]+$/, '');
+  }
+  /** 分享文本里的标题：「浪漫血液-林俊杰」这类被书名号括起来的部分。 */
+  function shareTitle(text) {
+    var m = /[「『“"]([^」』”"]{1,120})[」』”"]/.exec(String(text || ''));
+    return m ? m[1].trim() : '';
+  }
+  /** 提取码：?pwd=xxxx 或「提取码：xxxx」。 */
+  function sharePwd(text) {
+    var s = String(text || '');
+    var a = /(?:pwd|password|passcode)=([A-Za-z0-9]{1,8})/i.exec(s);
+    if (a) return a[1];
+    var b = /(?:提取码|密码|访问码)\s*[:：]?\s*([A-Za-z0-9]{3,8})/.exec(s);
+    return b ? b[1] : '';
+  }
+  /** 认得出是哪家网盘的分享链接就返回网盘名，用于给还没有真实文件名的任务兜底显示。 */
+  function shareLabel(url) {
+    var map = [
+      [/pan\.quark\.cn/, '夸克网盘'],
+      [/drive\.uc\.cn/, 'UC 网盘'],
+      [/alipan\.com|aliyundrive\.com/, '阿里云盘'],
+      [/(?:123pan|123684|123865|123912|123952)\.com/, '123 云盘'],
+      [/pan\.baidu\.com/, '百度网盘'],
+      [/cloud\.189\.cn/, '天翼云盘'],
+      [/caiyun\.139\.com/, '移动云盘'],
+      [/pan\.xunlei\.com/, '迅雷云盘']
+    ];
+    for (var i = 0; i < map.length; i++) {
+      if (map[i][0].test(url)) return map[i][1];
+    }
+    return '';
+  }
+  /** 队列里显示的名字：RDL 标记里的 name（网页整理出的标题 / 设备解析出的真实文件名）优先。 */
+  function taskName(it) {
+    var d = rdl(it.body) || {};
+    var n = String(d.name || '').trim();
+    if (n) return n;
+    var url = linkOf(it.body);
+    var label = shareLabel(url);
+    if (label) {
+      var seg = '';
+      try { seg = new URL(url).pathname.split('/').filter(Boolean).pop() || ''; } catch (e) {}
+      return seg ? label + ' · ' + seg : label;
+    }
+    return fileNameOf(url);
+  }
   /** 文件名识别：query 的 filename/file/name 优先，其次路径末段；末段无扩展名时带上域名。 */
   function fileNameOf(u) {
     if (!/^https?:\/\//i.test(u)) return u;
@@ -852,12 +910,28 @@
   }
 
   $('btnAdd').addEventListener('click', async function () {
-    var url = $('link').value.trim();
-    if (!/^https?:\/\//i.test(url)) { msg('请填 http/https 开头的链接', true); return; }
+    var raw = $('link').value.trim();
+    var url = extractUrl(raw);
+    if (!url) { msg('没找到链接：可以直接填 https:// 地址，也可以把网盘分享文本整段粘进来', true); return; }
     if (!token) { msg('请先在上方配置主令牌（提交 Issue 需要写权限）', true); return; }
+    // 整理文本里的有用信息：网盘名、分享标题、提取码（提取码并进链接，App 才拿得到）
+    var pwd = sharePwd(raw);
+    if (pwd && !/[?&](?:pwd|password|passcode)=/i.test(url)) {
+      url += (url.indexOf('?') >= 0 ? '&' : '?') + 'pwd=' + encodeURIComponent(pwd);
+    }
+    var title = shareTitle(raw);
+    var label = shareLabel(url);
+    var st = { s: 'queued', p: 0 };
+    if (title) st.name = title;
     var line = 'ADD ' + url + ' #' + tag();
-    var body = line + '\n<!--RDL:{"s":"queued","p":0}-->\n';
-    var title = 'DL ' + new Date().toISOString().slice(0, 16).replace('T', ' ');
+    var body = line + '\n<!--RDL:' + JSON.stringify(st) + '-->\n';
+    var issueTitle = title ? ('DL ' + title).slice(0, 80)
+      : 'DL ' + new Date().toISOString().slice(0, 16).replace('T', ' ');
+    var note = [];
+    if (label) note.push(label);
+    if (title) note.push('「' + title + '」');
+    if (pwd) note.push('提取码 ' + pwd);
+    var prefix = note.length ? ('已整理：' + note.join(' · ') + '；') : '';
     try {
       var free = cache.filter(isEmptySlot)[0];
       if (!free) {
@@ -867,11 +941,11 @@
       if (free) {
         // 复用已清空的槽位，不再新建 issue
         var pr = await fetch(API + '/' + free.number, { method: 'PATCH', headers: headers(),
-          body: JSON.stringify({ title: title, body: body, state: 'open' }) });
+          body: JSON.stringify({ title: issueTitle, body: body, state: 'open' }) });
         if (!pr.ok) throw new Error('HTTP ' + pr.status);
       } else {
         var r = await fetch(API, { method: 'POST', headers: headers(),
-          body: JSON.stringify({ title: title, body: body }) });
+          body: JSON.stringify({ title: issueTitle, body: body }) });
         if (!r.ok) {
           var why = r.status === 401 ? '令牌无效或已过期'
                   : r.status === 403 ? '令牌缺少中转库 Issues 写权限：到 GitHub 编辑该令牌，仓库勾 Relay-Station + RemoteDL，权限勾 Issues 与 Contents 的 Read and write（逐项见「PAT 填写指引」）'
@@ -880,7 +954,7 @@
         }
       }
       $('link').value = '';
-      msg(free ? ('已复用槽位 #' + free.number) : '已加入队列，无需跳转');
+      msg(prefix + (free ? ('已复用槽位 #' + free.number) : '已加入队列，无需跳转'));
       refresh();
     } catch (e) { msg('提交失败：' + e.message, true); }
   });
@@ -1137,8 +1211,8 @@
         + '<span class="badge unclaimed">'
         + esc(dev ? devNameOf(dev, devs) : '未认领') + '</span>'
         + '</div>'
-        + '<div class="name" title="' + esc(url) + '">' + fileIconSvg(fileNameOf(url))
-        + '<span>' + esc(fileNameOf(url)) + '</span></div>'
+        + '<div class="name" title="' + esc(url) + '">' + fileIconSvg(taskName(it))
+        + '<span>' + esc(taskName(it)) + '</span></div>'
         + '<div class="url fold" title="点击展开 / 收起">' + esc(url) + '</div>'
         + '<div class="bar ' + barCls + '"><i style="width:' + pct + '%"></i></div>'
         + '<div class="meta">' + esc(meta || '暂无进度数据') + '</div>'
