@@ -21,10 +21,11 @@
   /* 添加区只剩「加入队列」一个按钮：占满整行 */
   .card-add .row > button { flex: 1 1 100%; }
   label { display: block; font-size: 12px; color: #9aa0a6; margin: 0 0 5px; }
-  input[type=text], input[type=password] {
+  /* 16px 起步：移动端浏览器聚焦小于 16px 的输入框会自动放大页面 */
+  input[type=text] {
     width: 100%; background: #10131a; color: #e8eaed;
     border: 1px solid #343a45; border-radius: 8px; padding: 10px 12px;
-    font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font: 16px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   input:focus { outline: none; border-color: #1f6feb; }
   .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
@@ -106,8 +107,8 @@
   .tokstat.bad { color: #ff9c8f; }
   .export { background: #14171d; border-radius: 10px; padding: 12px; margin-top: 10px; }
   .export .link { font: 11px/1.5 ui-monospace, monospace; color: #9aa0a6; word-break: break-all; margin: 8px 0; }
-  /* PAT 功能键：等宽网格，2 个两列、3 个三列、4 个两列两行，左右对齐且不会单个拉伸 */
-  .row.pat-actions, .row.grid-actions { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; }
+  /* PAT 功能键：等宽网格，2 个两列、3 个三列，左右对齐且不会单个拉伸 */
+  .row.pat-actions, .row.grid-actions { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 8px; }
   .row.pat-actions button, .row.grid-actions button { width: 100%; min-width: 0; padding-left: 6px; padding-right: 6px; }
   .modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
            padding: 18px; background: rgba(6, 8, 12, .72); }
@@ -150,7 +151,7 @@
     <h2>连接 GitHub <span id="tokBadge" class="badge">未配置</span></h2>
 
     <div class="tokline hide" id="tokenRow">
-      <input type="password" id="token" placeholder="github_pat_...（粘贴或点从剪贴板导入）" autocomplete="off">
+      <input type="text" id="token" placeholder="github_pat_...（粘贴令牌）" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     </div>
     <div class="row pat-actions" id="patActions"></div>
     <div class="export hide" id="exportBox">
@@ -535,7 +536,6 @@
     if (state === 'empty') {
       var guideOpen = $('patGuide').open;
       h = '<button id="aGet">一键获取令牌</button>'
-        + '<button class="sec" id="aPaste">从剪贴板导入</button>'
         + '<button class="sec" id="aGuide">' + (guideOpen ? '收起指引' : '填写指引') + '</button>';
     } else if (state === 'filled') {
       h = '<button id="aVerify">验证</button><button class="sec" id="aSave">保存</button>';
@@ -543,19 +543,11 @@
       h = '<button class="sec" id="aVerifySaved">验证</button><button id="aExport">导出</button><button class="warn" id="aDelete">删除</button>';
       $('shareLink').textContent = WEB_URL + '#pat=' + encodeURIComponent(token);
     }
-    // 三个状态都带上「查看 pat.md」，与状态按钮放进同一网格等宽排列
-    h += '<button class="sec" id="btnVaultDoc">查看 pat.md</button>';
     $('patActions').innerHTML = h;
-    // 3 个按钮排一行（3 列），4 个时 2 列 2 行：不出现单个按钮独占总行，且左右对齐
-    $('patActions').style.setProperty('--cols', state === 'filled' ? 3 : 2);
-    $('btnVaultDoc').addEventListener('click', function () {
-      // 已登录时 GitHub 会直接从 /login 跳回 pat.md；未登录则先停在登录页，登录后再回去
-      window.open(PAT_DOC_LOGIN, '_blank', 'noopener');
-      tokMsg('未登录会先跳登录页，登录后自动回到 pat.md；打开后复制「当前令牌」回来粘贴');
-    });
+    // 2 个按钮排一行，未配置的 2 个和已配置的 3 个都占满同一行，不留单个按钮独占整行
+    $('patActions').style.setProperty('--cols', state === 'saved' ? 3 : 2);
     if (state === 'empty') {
       $('aGet').addEventListener('click', openPatPage);
-      $('aPaste').addEventListener('click', pasteIntoBox);
       $('aGuide').addEventListener('click', togglePatGuide);
     } else if (state === 'filled') {
       $('aVerify').addEventListener('click', verifyTyped);
@@ -593,7 +585,7 @@
   function openPatPage() {
     window.open(PAT_LINK, '_blank', 'noopener');
     tokMsg('已打开预填创建页：仓库范围勾 RemoteDL + Relay-Station（或 All repositories），'
-      + 'Issues / Contents 均为 Read and write → Generate token → 复制整串回来导入；点「填写指引」看逐项效果');
+      + 'Issues / Contents 均为 Read and write → Generate token → 复制整串回来粘贴；点「填写指引」看逐项效果');
   }
   /** 展开 / 收起 PAT 逐项填写指引：按钮文字随折叠状态切换。 */
   function togglePatGuide() {
@@ -611,19 +603,6 @@
   function syncGuideBtn() {
     var b = $('aGuide');
     if (b) b.textContent = $('patGuide').open ? '收起指引' : '填写指引';
-  }
-  /** 从剪贴板读一次，只取形如 github_pat_ 的串，填进输入框等用户验证保存。 */
-  async function pasteIntoBox() {
-    if (!navigator.clipboard || !navigator.clipboard.readText) {
-      tokMsg('当前浏览器不支持读取剪贴板，请手动粘贴', true); return;
-    }
-    try {
-      var t = tokenLike(await navigator.clipboard.readText());
-      if (!t) { tokMsg('剪贴板里没有 GitHub 令牌', true); return; }
-      $('token').value = t;
-      renderPat();
-      tokMsg('已填入令牌，点「验证」确认后再点「保存」');
-    } catch (e) { tokMsg('读取剪贴板失败：' + e.message, true); }
   }
   async function readRegistry(t) {
     var r = await fetch(PAT_DOC + '?ref=main&_t=' + Date.now(),
@@ -839,7 +818,7 @@
     renderPat();
     if (token) { syncFromRegistry(); return; }
     if (!$('token').value.trim()) {
-      setTokStat('未配置：点「查看 pat.md」复制令牌粘贴，或「一键获取令牌」新建', false);
+      setTokStat('未配置：到私有库 pat.md 复制令牌粘贴，或点「一键获取令牌」新建', false);
     }
   }
 
