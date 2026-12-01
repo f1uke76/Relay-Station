@@ -33,7 +33,7 @@
     width: 100%; background: #10131a; color: #e8eaed;
     border: 1px solid #343a45; border-radius: 8px; padding: 10px 12px;
     font: 16px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    resize: vertical; min-height: 68px; display: block;
+    resize: none; min-height: 68px; max-height: 264px; overflow-y: hidden; display: block;
   }
   textarea#link:focus { outline: none; border-color: #1f6feb; }
   .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
@@ -262,7 +262,7 @@
     <h2>添加下载链接</h2>
     <div class="add-body" id="addBody">
       <label for="link">下载链接 / 网盘分享文本</label>
-      <textarea id="link" rows="2" placeholder="https://example.com/file.zip&#10;也可以直接粘贴整段网盘分享文本，会自动挑出链接、标题和提取码"></textarea>
+      <textarea id="link" rows="2" placeholder="https://example.com/file.zip /网盘分享链接"></textarea>
       <div class="row">
         <button id="btnAdd">加入队列</button>
       </div>
@@ -909,6 +909,17 @@
     }
   }
 
+  /** 输入框跟着内容长高：粘一整段网盘分享文本也能一眼看全，超过上限改内部滚动。 */
+  function autoGrowLink() {
+    var el = $('link');
+    el.style.height = 'auto';
+    var h = el.scrollHeight + 2;                 // 补 1px 上下边框，免得最后一行被切
+    var cap = 264;
+    el.style.height = Math.min(h, cap) + 'px';
+    el.style.overflowY = h > cap ? 'auto' : 'hidden';
+  }
+  $('link').addEventListener('input', autoGrowLink);
+
   $('btnAdd').addEventListener('click', async function () {
     var raw = $('link').value.trim();
     var url = extractUrl(raw);
@@ -954,6 +965,7 @@
         }
       }
       $('link').value = '';
+      autoGrowLink();                            // 清空后收回原高度
       msg(prefix + (free ? ('已复用槽位 #' + free.number) : '已加入队列，无需跳转'));
       refresh();
     } catch (e) { msg('提交失败：' + e.message, true); }
