@@ -59,7 +59,10 @@
   .badge.st-start { background: #3a2b12; color: #ffcf9a; }
   .badge.st-pause { background: #3a3320; color: #ffd08a; }
   .badge.st-stop { background: #2b2b30; color: #8b919a; }
-  .name { font-size: 13px; font-weight: 600; color: #dfe4ea; word-break: break-all; margin-top: 8px; }
+  .name { font-size: 13px; font-weight: 600; color: #dfe4ea; word-break: break-all; margin-top: 8px;
+          display: flex; align-items: center; gap: 6px; }
+  .name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ficon { width: 16px; height: 16px; flex: 0 0 16px; fill: #8b919a; }
   .url { font: 11px/1.5 ui-monospace, monospace; color: #8b919a; word-break: break-all; margin: 3px 0 0; cursor: pointer; }
   .url.fold { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
   .bar { height: 8px; border-radius: 6px; background: #262b34; overflow: hidden; margin: 8px 0 5px; }
@@ -462,13 +465,39 @@
     return ts > 0 && (Date.now() - ts) <= OFFLINE_MS;
   }
   /** 标题用文件名：URL pathname 末段 decodeURIComponent，取不到退回整条链接。 */
+  /** 文件名识别：query 的 filename/file/name 优先，其次路径末段；末段无扩展名时带上域名。 */
   function fileNameOf(u) {
     if (!/^https?:\/\//i.test(u)) return u;
     try {
-      var seg = new URL(u).pathname.split('/').filter(Boolean).pop();
-      if (seg) return decodeURIComponent(seg);
-    } catch (e) {}
-    return u;
+      var url = new URL(u);
+      var keys = ['filename', 'file', 'name'];
+      for (var i = 0; i < keys.length; i++) {
+        var q = url.searchParams.get(keys[i]);
+        if (q && q.trim()) return decodeURIComponent(q.trim());
+      }
+      var seg = url.pathname.split('/').filter(Boolean).pop();
+      var host = url.hostname.replace(/^www\./, '');
+      if (seg) {
+        var name = decodeURIComponent(seg);
+        if (name.indexOf('.') >= 0) return name;
+        return host ? host + '-' + name : name;
+      }
+      return host || u;
+    } catch (e) { return u; }
+  }
+  /** 按扩展名返回 Material 图标路径（24x24），用于任务条目显示文件类型。 */
+  function fileIconPath(name) {
+    var ext = (String(name || '').split('.').pop() || '').toLowerCase();
+    if (/^(mp4|mkv|avi|mov|webm|flv|ts|m3u8|rmvb)$/.test(ext)) return 'M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z';
+    if (/^(mp3|flac|wav|aac|m4a|ogg)$/.test(ext)) return 'M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z';
+    if (/^(jpg|jpeg|png|gif|webp|bmp|svg|heic)$/.test(ext)) return 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z';
+    if (/^(zip|rar|7z|tar|gz|xz|bz2)$/.test(ext)) return 'M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-2 8h-2v2h2v2h-2v-2h-2v-2h2v-2h-2v-2h2v2h2v2z';
+    if (/^(apk|xapk|apks)$/.test(ext)) return 'M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85-.29-.15-.65-.06-.83.22l-1.88 3.24c-2.86-1.21-6.08-1.21-8.94 0L5.65 5.67c-.19-.29-.58-.38-.87-.2-.28.18-.37.54-.22.83L6.4 9.48C3.3 11.25 1.28 14.44 1 18h22c-.28-3.56-2.3-6.75-5.4-8.52zM7 15.25c-.69 0-1.25-.56-1.25-1.25s.56-1.25 1.25-1.25 1.25.56 1.25 1.25-.56 1.25-1.25 1.25zm10 0c-.69 0-1.25-.56-1.25-1.25s.56-1.25 1.25-1.25 1.25.56 1.25 1.25-.56 1.25-1.25 1.25z';
+    if (/^(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|md|epub|csv|json|xml)$/.test(ext)) return 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z';
+    return 'M6 2c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6H6zm7 7V3.5L18.5 9H13z';
+  }
+  function fileIconSvg(name) {
+    return '<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="' + fileIconPath(name) + '"/></svg>';
   }
   function tokenLike(s) {
     var m = /(?:github_pat_|ghp_)[A-Za-z0-9_]{20,}/.exec(String(s || ''));
@@ -1108,7 +1137,8 @@
         + '<span class="badge unclaimed">'
         + esc(dev ? devNameOf(dev, devs) : '未认领') + '</span>'
         + '</div>'
-        + '<div class="name" title="' + esc(url) + '">' + esc(fileNameOf(url)) + '</div>'
+        + '<div class="name" title="' + esc(url) + '">' + fileIconSvg(fileNameOf(url))
+        + '<span>' + esc(fileNameOf(url)) + '</span></div>'
         + '<div class="url fold" title="点击展开 / 收起">' + esc(url) + '</div>'
         + '<div class="bar ' + barCls + '"><i style="width:' + pct + '%"></i></div>'
         + '<div class="meta">' + esc(meta || '暂无进度数据') + '</div>'
