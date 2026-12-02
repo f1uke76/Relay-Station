@@ -1206,12 +1206,18 @@
     shown.forEach(function (it, i) {
       var st = stateOf(it), s = st.data || {};
       var pct = Math.max(0, Math.min(100, Number(s.p) || 0));
+      // 按字节算更细：GB 级文件整数百分比要很久才跳一格，控制台看起来像卡住
+      if (s.total > 0 && Number(s.done) > 0) {
+        pct = Math.max(0, Math.min(100, Number(s.done) * 100 / Number(s.total)));
+      }
+      var pctText = pct >= 99.95 ? '100' : (pct >= 10 ? pct.toFixed(1) : pct.toFixed(2));
       var barCls = st.key === 'done' ? 'done' : (st.key === 'failed' ? 'failed' : '');
       var dev = String(s.dev || '');
       var url = linkOf(it.body);
       var meta = '';
-      if (s.total > 0) meta += fmtBytes(s.done) + ' / ' + fmtBytes(s.total) + ' · ' + pct + '%';
+      if (s.total > 0) meta += fmtBytes(s.done) + ' / ' + fmtBytes(s.total) + ' · ' + pctText + '%';
       else if (s.done > 0) meta += fmtBytes(s.done);
+      if (Number(s.sp) > 0 && st.key === 'downloading') meta += ' · ↓ ' + fmtBytes(s.sp) + '/s';
       if (s.ts) meta += ' · 更新 ' + new Date(Number(s.ts)).toLocaleTimeString('zh-CN');
       if (it.created_at) meta += ' · 创建 ' + new Date(it.created_at).toLocaleString('zh-CN');
       var acts = actionsFor(it, st);
@@ -1219,7 +1225,7 @@
       html += '<div class="item">'
         + '<div class="item-head"><span class="num">#' + (i + 1) + '</span>'
         + '<span class="badge ' + esc(st.key) + '">' + esc(st.label)
-        + (st.key === 'downloading' ? ' ' + pct + '%' : '') + '</span>'
+        + (st.key === 'downloading' ? ' ' + pctText + '%' : '') + '</span>'
         + '<span class="badge unclaimed">'
         + esc(dev ? devNameOf(dev, devs) : '未认领') + '</span>'
         + '</div>'
