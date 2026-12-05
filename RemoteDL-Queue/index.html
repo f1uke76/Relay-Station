@@ -1280,14 +1280,17 @@
 
   /** 文件夹父任务的聚合状态：任一子任务下载中→下载中，全完成→已完成，否则队列中。 */
   function folderAgg(children) {
-    var done = 0, total = 0, anyDev = '', failed = false, downloading = false;
+    var done = 0, total = 0, anyDev = '', failed = false, downloading = false, speed = 0;
     children.forEach(function (c) {
       var s = rdl(c.body) || {};
       done += Number(s.done) || 0;
       total += Number(s.total) || 0;
       if (s.dev) anyDev = s.dev;
       if (s.s === 'failed') failed = true;
-      if (s.s === 'downloading' || (s.s === 'queued' && s.dev)) downloading = true;
+      if (s.s === 'downloading' || (s.s === 'queued' && s.dev)) {
+        downloading = true;
+        speed += Number(s.sp) || 0;     // 父任务速度 = 各子任务速度之和
+      }
     });
     var complete = children.length > 0 && children.every(function (c) {
       var s = rdl(c.body) || {};
@@ -1296,7 +1299,7 @@
     var key = complete ? 'done' : (failed ? 'failed' : (downloading ? 'downloading' : 'queued'));
     var label = complete ? '已完成' : (failed ? '失败' : (downloading ? '下载中' : '队列中'));
     return { key: key, label: label,
-      data: { s: key, p: 0, done: done, total: total, dev: anyDev } };
+      data: { s: key, p: 0, done: done, total: total, dev: anyDev, sp: speed } };
   }
 
   function render(items) {
