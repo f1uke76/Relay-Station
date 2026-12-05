@@ -101,13 +101,15 @@
     -webkit-appearance: none; appearance: none; outline: none;
     background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%239aa0a6'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: right 6px center; }
-  /* 文件夹任务：父任务收起时是一条普通任务，点条目展开；子任务用树状线连接（├ / └） */
+  /* 文件夹任务：父任务收起时是一条普通任务，点条目展开；子任务用树状线连接（├ / └）
+     树线必须跨过卡片之间的 10px 间距才连得上，所以 ::before 上下各外扩 10px：
+     第一张子卡片正好顶到父卡片底边，最后一张只画到自己垂直中心（└）。 */
   .item.folder-child { margin-left: 30px; position: relative; }
-  .item.folder-child::before { content: ''; position: absolute; left: -16px; top: 0;
-                               bottom: 0; width: 1.5px; background: #3a4453; }
+  .item.folder-child::before { content: ''; position: absolute; left: -16px; top: -10px;
+                               bottom: -10px; width: 1.5px; background: #4a5568; }
   .item.folder-child.last-child::before { bottom: 50%; }        /* 最后一项只画到中间 */
   .item.folder-child::after { content: ''; position: absolute; left: -16px; top: 50%;
-                              width: 14px; height: 1.5px; background: #3a4453; }
+                              width: 16px; height: 1.5px; background: #4a5568; }
   .item.folder-child .num { color: #6f8099; }
   .item.folder-click { cursor: pointer; }
   .item.folder-click:hover { border-color: #3a4a5f; }
