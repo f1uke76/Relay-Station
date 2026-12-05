@@ -106,8 +106,6 @@
   .item.folder-child .num { color: #6f8099; }
   .item.folder-click { cursor: pointer; }
   .item.folder-click:hover { border-color: #3a4a5f; }
-  .fold-hint { flex: 0 0 auto; color: #9dc4ff; font-size: 11px; font-weight: 400;
-               background: #17321f; border-radius: 20px; padding: 2px 8px; white-space: nowrap; }
   details { margin-top: 10px; }
   summary { cursor: pointer; font-size: 12px; color: #9aa0a6; }
   code { background: #10131a; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
@@ -1267,9 +1265,7 @@
       + headExtra + '</div>'
       + '<div class="name" title="' + esc(url) + '">'
       + (over.folder ? folderIconSvg() : fileIconSvg(name))
-      + '<span>' + esc(name) + '</span>'
-      + (over.foldHint ? '<span class="fold-hint">' + esc(over.foldHint) + '</span>' : '')
-      + '</div>'
+      + '<span>' + esc(name) + '</span></div>'
       + '<div class="url fold" title="点击展开 / 收起">' + esc(url) + '</div>'
       + '<div class="bar ' + barCls + '"><i style="width:' + pct + '%"></i></div>'
       + '<div class="meta">' + esc(meta || '暂无进度数据') + '</div>'
@@ -1335,7 +1331,6 @@
           st: agg || st, name: folderName, folder: true,
           metaPrefix: kids.length + ' 个文件',
           acts: folderActs(it, agg || st),
-          foldHint: open ? '收起 ▴' : '展开 ' + kids.length + ' 项 ▾',
           clickFolder: it.number
         });
         if (open) {
