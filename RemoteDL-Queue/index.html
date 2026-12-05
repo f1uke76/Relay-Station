@@ -101,8 +101,13 @@
     -webkit-appearance: none; appearance: none; outline: none;
     background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%239aa0a6'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: right 6px center; }
-  /* 文件夹任务：父任务收起时是一条普通任务，点条目展开；子任务缩进一格 */
-  .item.folder-child { margin-left: 26px; border-left: 2px solid #2f3a4a; padding-left: 12px; }
+  /* 文件夹任务：父任务收起时是一条普通任务，点条目展开；子任务用树状线连接（├ / └） */
+  .item.folder-child { margin-left: 30px; position: relative; }
+  .item.folder-child::before { content: ''; position: absolute; left: -16px; top: 0;
+                               bottom: 0; width: 1.5px; background: #3a4453; }
+  .item.folder-child.last-child::before { bottom: 50%; }        /* 最后一项只画到中间 */
+  .item.folder-child::after { content: ''; position: absolute; left: -16px; top: 50%;
+                              width: 14px; height: 1.5px; background: #3a4453; }
   .item.folder-child .num { color: #6f8099; }
   .item.folder-click { cursor: pointer; }
   .item.folder-click:hover { border-color: #3a4a5f; }
@@ -1255,6 +1260,7 @@
     var cols = (acts.match(/<button/g) || []).length === 3 ? 3 : 2;
     var headExtra = over.headExtra || '';
     return '<div class="item' + (over.child ? ' folder-child' : '')
+      + (over.lastChild ? ' last-child' : '')
       + (over.clickFolder ? ' folder-click' : '') + '"'
       + (over.clickFolder ? ' data-folder-item="' + over.clickFolder + '"' : '') + '>'
       + '<div class="item-head"><span class="num">#' + seq + '</span>'
@@ -1335,7 +1341,8 @@
         });
         if (open) {
           kids.forEach(function (c, ci) {
-            html += taskCardHtml(c, (ci + 1), devs, { child: true, name: taskName(c) });
+            html += taskCardHtml(c, (ci + 1), devs, { child: true,
+              lastChild: ci === kids.length - 1, name: taskName(c) });
           });
         }
       } else {
