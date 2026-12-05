@@ -101,14 +101,13 @@
     -webkit-appearance: none; appearance: none; outline: none;
     background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%239aa0a6'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: right 6px center; }
-  /* 文件夹任务：父任务收起时一条，展开后子任务缩进一格 */
+  /* 文件夹任务：父任务收起时是一条普通任务，点条目展开；子任务缩进一格 */
   .item.folder-child { margin-left: 26px; border-left: 2px solid #2f3a4a; padding-left: 12px; }
   .item.folder-child .num { color: #6f8099; }
-  .folder-head { display: flex; align-items: center; gap: 8px; }
-  .folder-toggle { cursor: pointer; user-select: none; color: #9dc4ff; font-size: 12px;
-                   background: #17321f; border: 1px solid #2a4a34; border-radius: 20px;
-                   padding: 3px 10px; white-space: nowrap; }
-  .folder-toggle:hover { background: #1e4330; }
+  .item.folder-click { cursor: pointer; }
+  .item.folder-click:hover { border-color: #3a4a5f; }
+  .fold-hint { flex: 0 0 auto; color: #9dc4ff; font-size: 11px; font-weight: 400;
+               background: #17321f; border-radius: 20px; padding: 2px 8px; white-space: nowrap; }
   details { margin-top: 10px; }
   summary { cursor: pointer; font-size: 12px; color: #9aa0a6; }
   code { background: #10131a; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
@@ -577,6 +576,12 @@
   function fileIconSvg(name) {
     return '<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="' + fileIconPath(name) + '"/></svg>';
   }
+  /** 文件夹图标（Material folder）：文件夹任务的父行专用。 */
+  function folderIconSvg() {
+    return '<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="'
+      + 'M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z'
+      + '"/></svg>';
+  }
   function tokenLike(s) {
     var m = /(?:github_pat_|ghp_)[A-Za-z0-9_]{20,}/.exec(String(s || ''));
     return m ? m[0] : '';
@@ -1043,12 +1048,22 @@
   }
 
   /** 暂停 / 开始 / 取消认领 / 删除记录 / 永久删除。 */
-  async function runAction(item, act) {
+  async function runAction(item, act, silent) {
     if (!token) { msg('需要先配置主令牌', true); return; }
     var st = rdl(item.body) || {};
     var first = rawFirstLine(item.body);
     var cur = { s: st.s || 'queued', p: Number(st.p) || 0, done: Number(st.done) || 0,
                 total: Number(st.total) || 0, ts: Number(st.ts) || 0, dev: String(st.dev || '') };
+    // 文件夹父任务：同一动作先对每个子任务执行一遍（静默，不重复弹确认），再对父任务执行
+    var kids = (cache || []).filter(function (x) {
+      var f = folderChildOf(x.body);
+      return f && f.p === item.number;
+    });
+    if (kids.length) {
+      for (var ki = 0; ki < kids.length; ki++) {
+        await runAction(kids[ki], act, true);
+      }
+    }
     try {
       if (act === 'pause') {
         // 暂停：保留认领与已下载分片，写 paused + PAUSE 标记
@@ -1077,25 +1092,16 @@
             total: reset ? 0 : cur.total }), []) });
         msg('已重启：回到「队列中」');
       } else if (act === 'delete') {
-        // 删除：二次确认后清空 issue 内容，槽位回到「空闲槽位」可复用
-        if (!window.confirm('删除 #' + item.number + '？\n\n任务内容会被清空，槽位回到「空闲槽位」可被复用。')) return;
+        // 删除：二次确认后清空 issue 内容，槽位回到「空闲槽位」可复用。
+        // 文件夹批量删除时子任务走 silent，只在父任务确认一次。
+        if (!silent && !window.confirm('删除 #' + item.number + '？\n\n任务内容会被清空，槽位回到「空闲槽位」可被复用。')) return;
         await patchIssue(item.number, { title: '空闲槽位', body: '', state: 'open' });
-        msg('已删除 #' + item.number + '，槽位回到「空闲槽位」');
-      } else if (act === 'deleteFolder') {
-        var kids = (cache || []).filter(function (x) {
-          var f = folderChildOf(x.body);
-          return f && f.p === item.number;
-        });
-        if (!window.confirm('删除文件夹「' + taskName(item) + '」？\n\n'
-            + '父任务与 ' + kids.length + ' 个子任务会一起清空，槽位回到「空闲槽位」可复用。')) return;
-        await patchIssue(item.number, { title: '空闲槽位', body: '', state: 'open' });
-        for (var ki = 0; ki < kids.length; ki++) {
-          await patchIssue(kids[ki].number, { title: '空闲槽位', body: '', state: 'open' });
+        if (!silent) {
+          delete folderOpen[item.number];
+          msg('已删除 #' + item.number + '，槽位回到「空闲槽位」');
         }
-        delete folderOpen[item.number];
-        msg('已删除文件夹及其 ' + kids.length + ' 个子任务');
       }
-      refresh();
+      if (!silent) refresh();
     } catch (e) { msg('操作失败：' + e.message, true); }
   }
 
@@ -1250,15 +1256,20 @@
     var acts = over.acts || actionsFor(it, st);
     var cols = (acts.match(/<button/g) || []).length === 3 ? 3 : 2;
     var headExtra = over.headExtra || '';
-    return '<div class="item' + (over.child ? ' folder-child' : '') + '">'
+    return '<div class="item' + (over.child ? ' folder-child' : '')
+      + (over.clickFolder ? ' folder-click' : '') + '"'
+      + (over.clickFolder ? ' data-folder-item="' + over.clickFolder + '"' : '') + '>'
       + '<div class="item-head"><span class="num">#' + seq + '</span>'
       + '<span class="badge ' + esc(st.key) + '">' + esc(st.label)
       + (st.key === 'downloading' ? ' ' + pctText + '%' : '') + '</span>'
       + '<span class="badge unclaimed">'
       + esc(dev ? devNameOf(dev, devs) : '未认领') + '</span>'
       + headExtra + '</div>'
-      + '<div class="name" title="' + esc(url) + '">' + fileIconSvg(name)
-      + '<span>' + esc(name) + '</span></div>'
+      + '<div class="name" title="' + esc(url) + '">'
+      + (over.folder ? folderIconSvg() : fileIconSvg(name))
+      + '<span>' + esc(name) + '</span>'
+      + (over.foldHint ? '<span class="fold-hint">' + esc(over.foldHint) + '</span>' : '')
+      + '</div>'
       + '<div class="url fold" title="点击展开 / 收起">' + esc(url) + '</div>'
       + '<div class="bar ' + barCls + '"><i style="width:' + pct + '%"></i></div>'
       + '<div class="meta">' + esc(meta || '暂无进度数据') + '</div>'
@@ -1320,13 +1331,12 @@
         var tor = torOf(it.body) || {};
         var folderName = tor.name || taskName(it);
         var open = !!folderOpen[it.number];
-        var toggle = '<span class="folder-toggle" data-folder="' + it.number + '">'
-          + (open ? '收起 ▴' : '展开 ' + kids.length + ' 项 ▾') + '</span>';
         html += taskCardHtml(it, seq, devs, {
-          st: agg || st, name: folderName,
+          st: agg || st, name: folderName, folder: true,
           metaPrefix: kids.length + ' 个文件',
           acts: folderActs(it, agg || st),
-          headExtra: toggle
+          foldHint: open ? '收起 ▴' : '展开 ' + kids.length + ' 项 ▾',
+          clickFolder: it.number
         });
         if (open) {
           kids.forEach(function (c, ci) {
@@ -1349,21 +1359,31 @@
         if (it) runAction(it, b.getAttribute('data-act'));
       });
     });
-    Array.prototype.forEach.call(box.querySelectorAll('.folder-toggle'), function (el) {
-      el.addEventListener('click', function () {
-        var n = Number(el.getAttribute('data-folder'));
+    // 文件夹父行：点条目本身（排除按钮和链接）切换展开/收起
+    Array.prototype.forEach.call(box.querySelectorAll('.folder-click'), function (el) {
+      el.addEventListener('click', function (ev) {
+        var tag = (ev.target.tagName || '').toLowerCase();
+        if (tag === 'button' || (ev.target.closest && ev.target.closest('button'))) return;
+        if (ev.target.classList && ev.target.classList.contains('url')) return;
+        var n = Number(el.getAttribute('data-folder-item'));
         folderOpen[n] = !folderOpen[n];
         render(cache);
       });
     });
   }
 
-  /** 文件夹父任务的操作键：删除整个文件夹（连带子任务），不单独暂停。 */
+  /** 文件夹父任务的操作键：与普通任务同款，动作会自动连带所有子任务。 */
   function folderActs(it, agg) {
     var b = function (act, cls, text) {
       return '<button class="' + cls + '" data-act="' + act + '" data-n="' + it.number + '">' + text + '</button>';
     };
-    return b('deleteFolder', 'warn', '删除文件夹');
+    switch (agg.key) {
+      case 'done':
+      case 'failed': return b('restart', 'sec', '重启') + b('delete', 'warn', '删除');
+      case 'downloading': return b('pause', 'sec', '暂停') + b('cancel', 'sec', '取消') + b('delete', 'warn', '删除');
+      case 'paused': return b('start', 'sec', '启动') + b('cancel', 'sec', '取消') + b('delete', 'warn', '删除');
+      default: return b('pause', 'sec', '暂停') + b('delete', 'warn', '删除');
+    }
   }
   async function refresh() {
     try {
