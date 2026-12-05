@@ -101,7 +101,14 @@
     -webkit-appearance: none; appearance: none; outline: none;
     background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%239aa0a6'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: right 6px center; }
-  .empty { color: #8b919a; font-size: 13px; padding: 14px 0; text-align: center; }
+  /* 文件夹任务：父任务收起时一条，展开后子任务缩进一格 */
+  .item.folder-child { margin-left: 26px; border-left: 2px solid #2f3a4a; padding-left: 12px; }
+  .item.folder-child .num { color: #6f8099; }
+  .folder-head { display: flex; align-items: center; gap: 8px; }
+  .folder-toggle { cursor: pointer; user-select: none; color: #9dc4ff; font-size: 12px;
+                   background: #17321f; border: 1px solid #2a4a34; border-radius: 20px;
+                   padding: 3px 10px; white-space: nowrap; }
+  .folder-toggle:hover { background: #1e4330; }
   details { margin-top: 10px; }
   summary { cursor: pointer; font-size: 12px; color: #9aa0a6; }
   code { background: #10131a; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
@@ -347,6 +354,7 @@
   var REFRESH_MS = 5000;
   var OFFLINE_MS = 5 * 60 * 1000;   // 设备超过 5 分钟没上报即判离线
   var cache = [];                    // 最近一次拉取的 issue，筛选时只重渲染不重新请求
+  var folderOpen = {};               // 文件夹任务展开状态：{父任务号: true}
   var filterStatus = 'all';
   var filterDev = 'all';
   var devHtml = null;                // 设备区上次渲染结果，内容没变就不重建 DOM
@@ -404,6 +412,18 @@
   }
   function rdl(body) {
     var m = /<!--RDL:(\{.*?\})-->/.exec(String(body || ''));
+    if (!m) return null;
+    try { return JSON.parse(m[1]); } catch (e) { return null; }
+  }
+  /** 文件夹父任务：RDL-TOR 标记（文件列表 name/size/index）。 */
+  function torOf(body) {
+    var m = /<!--RDL-TOR:(\{.*?\})-->/.exec(String(body || ''));
+    if (!m) return null;
+    try { return JSON.parse(m[1]); } catch (e) { return null; }
+  }
+  /** 文件夹子任务：RDL-F 标记（i=文件序号, p=父任务号）。 */
+  function folderChildOf(body) {
+    var m = /<!--RDL-F:(\{.*?\})-->/.exec(String(body || ''));
     if (!m) return null;
     try { return JSON.parse(m[1]); } catch (e) { return null; }
   }
@@ -1061,6 +1081,19 @@
         if (!window.confirm('删除 #' + item.number + '？\n\n任务内容会被清空，槽位回到「空闲槽位」可被复用。')) return;
         await patchIssue(item.number, { title: '空闲槽位', body: '', state: 'open' });
         msg('已删除 #' + item.number + '，槽位回到「空闲槽位」');
+      } else if (act === 'deleteFolder') {
+        var kids = (cache || []).filter(function (x) {
+          var f = folderChildOf(x.body);
+          return f && f.p === item.number;
+        });
+        if (!window.confirm('删除文件夹「' + taskName(item) + '」？\n\n'
+            + '父任务与 ' + kids.length + ' 个子任务会一起清空，槽位回到「空闲槽位」可复用。')) return;
+        await patchIssue(item.number, { title: '空闲槽位', body: '', state: 'open' });
+        for (var ki = 0; ki < kids.length; ki++) {
+          await patchIssue(kids[ki].number, { title: '空闲槽位', body: '', state: 'open' });
+        }
+        delete folderOpen[item.number];
+        msg('已删除文件夹及其 ' + kids.length + ' 个子任务');
       }
       refresh();
     } catch (e) { msg('操作失败：' + e.message, true); }
@@ -1085,6 +1118,9 @@
     if (k === 'downloading') return { key: 'downloading', label: '下载中', data: s };
     if (k === 'done') return { key: 'done', label: '已完成', data: s };
     if (k === 'failed') return { key: 'failed', label: '失败', data: s };
+    // 文件夹父任务（folder）与未开始的子任务（skip）按「队列中」显示；
+    // 父任务的真实状态由 folderAgg() 按子任务聚合覆盖。
+    if (k === 'folder' || k === 'skip') return { key: 'queued', label: '队列中', data: s };
     return { key: 'queued', label: '队列中', data: s };
   }
 
@@ -1190,6 +1226,66 @@
     });
   }
 
+  /** 一条任务卡片 HTML；override 用于文件夹父任务覆盖进度/状态/名称/按钮。 */
+  function taskCardHtml(it, seq, devs, over) {
+    over = over || {};
+    var st = over.st || stateOf(it), s = st.data || {};
+    var pct = Math.max(0, Math.min(100, Number(s.p) || 0));
+    // 按字节算更细：GB 级文件整数百分比要很久才跳一格，控制台看起来像卡住
+    if (s.total > 0 && Number(s.done) > 0) {
+      pct = Math.max(0, Math.min(100, Number(s.done) * 100 / Number(s.total)));
+    }
+    var pctText = pct >= 99.95 ? '100' : (pct >= 10 ? pct.toFixed(1) : pct.toFixed(2));
+    var barCls = st.key === 'done' ? 'done' : (st.key === 'failed' ? 'failed' : '');
+    var dev = String(s.dev || '');
+    var url = linkOf(it.body);
+    var meta = '';
+    if (s.total > 0) meta += fmtBytes(s.done) + ' / ' + fmtBytes(s.total) + ' · ' + pctText + '%';
+    else if (s.done > 0) meta += fmtBytes(s.done);
+    if (Number(s.sp) > 0 && st.key === 'downloading') meta += ' · ↓ ' + fmtBytes(s.sp) + '/s';
+    if (s.ts) meta += ' · 更新 ' + new Date(Number(s.ts)).toLocaleTimeString('zh-CN');
+    if (it.created_at) meta += ' · 创建 ' + new Date(it.created_at).toLocaleString('zh-CN');
+    if (over.metaPrefix) meta = over.metaPrefix + (meta ? ' · ' + meta : '');
+    var name = over.name || taskName(it);
+    var acts = over.acts || actionsFor(it, st);
+    var cols = (acts.match(/<button/g) || []).length === 3 ? 3 : 2;
+    var headExtra = over.headExtra || '';
+    return '<div class="item' + (over.child ? ' folder-child' : '') + '">'
+      + '<div class="item-head"><span class="num">#' + seq + '</span>'
+      + '<span class="badge ' + esc(st.key) + '">' + esc(st.label)
+      + (st.key === 'downloading' ? ' ' + pctText + '%' : '') + '</span>'
+      + '<span class="badge unclaimed">'
+      + esc(dev ? devNameOf(dev, devs) : '未认领') + '</span>'
+      + headExtra + '</div>'
+      + '<div class="name" title="' + esc(url) + '">' + fileIconSvg(name)
+      + '<span>' + esc(name) + '</span></div>'
+      + '<div class="url fold" title="点击展开 / 收起">' + esc(url) + '</div>'
+      + '<div class="bar ' + barCls + '"><i style="width:' + pct + '%"></i></div>'
+      + '<div class="meta">' + esc(meta || '暂无进度数据') + '</div>'
+      + '<div class="actions" style="--cols:' + cols + '">' + acts + '</div></div>';
+  }
+
+  /** 文件夹父任务的聚合状态：任一子任务下载中→下载中，全完成→已完成，否则队列中。 */
+  function folderAgg(children) {
+    var done = 0, total = 0, anyDev = '', failed = false, downloading = false;
+    children.forEach(function (c) {
+      var s = rdl(c.body) || {};
+      done += Number(s.done) || 0;
+      total += Number(s.total) || 0;
+      if (s.dev) anyDev = s.dev;
+      if (s.s === 'failed') failed = true;
+      if (s.s === 'downloading' || (s.s === 'queued' && s.dev)) downloading = true;
+    });
+    var complete = children.length > 0 && children.every(function (c) {
+      var s = rdl(c.body) || {};
+      return s.s === 'done';
+    });
+    var key = complete ? 'done' : (failed ? 'failed' : (downloading ? 'downloading' : 'queued'));
+    var label = complete ? '已完成' : (failed ? '失败' : (downloading ? '下载中' : '队列中'));
+    return { key: key, label: label,
+      data: { s: key, p: 0, done: done, total: total, dev: anyDev } };
+  }
+
   function render(items) {
     cache = Array.isArray(items) ? items : [];
     var devs = devList(cache);
@@ -1199,43 +1295,49 @@
     var box = $('list');
     var all = taskList(cache).slice().reverse();   // 新的在前
     if (!all.length) { box.innerHTML = '<div class="empty">队列为空，上面加一个链接试试</div>'; return; }
-    var shown = all.filter(function (it) { return matchFilter(it, stateOf(it)); });
-    if (!shown.length) { box.innerHTML = '<div class="empty">没有符合筛选条件的任务</div>'; return; }
+
+    // 分组：RDL-F 子任务归到父任务号下，不单独占顶层位置
+    var childMap = {}, childNos = {};
+    all.forEach(function (it) {
+      var f = folderChildOf(it.body);
+      if (f && f.p) {
+        (childMap[f.p] = childMap[f.p] || []).push(it);
+        childNos[it.number] = f.p;
+      }
+    });
+    var roots = all.filter(function (it) { return !childNos[it.number]; });
 
     var html = '';
-    shown.forEach(function (it, i) {
-      var st = stateOf(it), s = st.data || {};
-      var pct = Math.max(0, Math.min(100, Number(s.p) || 0));
-      // 按字节算更细：GB 级文件整数百分比要很久才跳一格，控制台看起来像卡住
-      if (s.total > 0 && Number(s.done) > 0) {
-        pct = Math.max(0, Math.min(100, Number(s.done) * 100 / Number(s.total)));
+    var seq = 0;
+    roots.forEach(function (it) {
+      var kids = childMap[it.number] || [];
+      var isFolder = !!torOf(it.body) || kids.length > 0;
+      var st = stateOf(it);
+      var agg = kids.length ? folderAgg(kids) : null;
+      if (!matchFilter(it, isFolder && agg ? agg : st)) return;
+      seq++;
+      if (isFolder) {
+        var tor = torOf(it.body) || {};
+        var folderName = tor.name || taskName(it);
+        var open = !!folderOpen[it.number];
+        var toggle = '<span class="folder-toggle" data-folder="' + it.number + '">'
+          + (open ? '收起 ▴' : '展开 ' + kids.length + ' 项 ▾') + '</span>';
+        html += taskCardHtml(it, seq, devs, {
+          st: agg || st, name: folderName,
+          metaPrefix: kids.length + ' 个文件',
+          acts: folderActs(it, agg || st),
+          headExtra: toggle
+        });
+        if (open) {
+          kids.forEach(function (c, ci) {
+            html += taskCardHtml(c, (ci + 1), devs, { child: true, name: taskName(c) });
+          });
+        }
+      } else {
+        html += taskCardHtml(it, seq, devs, {});
       }
-      var pctText = pct >= 99.95 ? '100' : (pct >= 10 ? pct.toFixed(1) : pct.toFixed(2));
-      var barCls = st.key === 'done' ? 'done' : (st.key === 'failed' ? 'failed' : '');
-      var dev = String(s.dev || '');
-      var url = linkOf(it.body);
-      var meta = '';
-      if (s.total > 0) meta += fmtBytes(s.done) + ' / ' + fmtBytes(s.total) + ' · ' + pctText + '%';
-      else if (s.done > 0) meta += fmtBytes(s.done);
-      if (Number(s.sp) > 0 && st.key === 'downloading') meta += ' · ↓ ' + fmtBytes(s.sp) + '/s';
-      if (s.ts) meta += ' · 更新 ' + new Date(Number(s.ts)).toLocaleTimeString('zh-CN');
-      if (it.created_at) meta += ' · 创建 ' + new Date(it.created_at).toLocaleString('zh-CN');
-      var acts = actionsFor(it, st);
-      var cols = (acts.match(/<button/g) || []).length === 3 ? 3 : 2;
-      html += '<div class="item">'
-        + '<div class="item-head"><span class="num">#' + (i + 1) + '</span>'
-        + '<span class="badge ' + esc(st.key) + '">' + esc(st.label)
-        + (st.key === 'downloading' ? ' ' + pctText + '%' : '') + '</span>'
-        + '<span class="badge unclaimed">'
-        + esc(dev ? devNameOf(dev, devs) : '未认领') + '</span>'
-        + '</div>'
-        + '<div class="name" title="' + esc(url) + '">' + fileIconSvg(taskName(it))
-        + '<span>' + esc(taskName(it)) + '</span></div>'
-        + '<div class="url fold" title="点击展开 / 收起">' + esc(url) + '</div>'
-        + '<div class="bar ' + barCls + '"><i style="width:' + pct + '%"></i></div>'
-        + '<div class="meta">' + esc(meta || '暂无进度数据') + '</div>'
-        + '<div class="actions" style="--cols:' + cols + '">' + acts + '</div></div>';
     });
+    if (!seq) { box.innerHTML = '<div class="empty">没有符合筛选条件的任务</div>'; return; }
     box.innerHTML = html;
     Array.prototype.forEach.call(box.querySelectorAll('.url'), function (el) {
       el.addEventListener('click', function () { el.classList.toggle('fold'); });
@@ -1247,6 +1349,21 @@
         if (it) runAction(it, b.getAttribute('data-act'));
       });
     });
+    Array.prototype.forEach.call(box.querySelectorAll('.folder-toggle'), function (el) {
+      el.addEventListener('click', function () {
+        var n = Number(el.getAttribute('data-folder'));
+        folderOpen[n] = !folderOpen[n];
+        render(cache);
+      });
+    });
+  }
+
+  /** 文件夹父任务的操作键：删除整个文件夹（连带子任务），不单独暂停。 */
+  function folderActs(it, agg) {
+    var b = function (act, cls, text) {
+      return '<button class="' + cls + '" data-act="' + act + '" data-n="' + it.number + '">' + text + '</button>';
+    };
+    return b('deleteFolder', 'warn', '删除文件夹');
   }
   async function refresh() {
     try {
