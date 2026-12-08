@@ -1392,9 +1392,12 @@
       default: return b('pause', 'sec', '暂停') + b('delete', 'warn', '删除');
     }
   }
-  async function refresh() {
-    try {
-      var r = await fetch(API + '?state=all&per_page=100&_t=' + Date.now(),
+  /** 分页拉全队列：单页上限 100，翻到不足一页为止（最多 5 页）。
+   *  早期设备 issue 编号小，只拉第一页会被截掉导致设备卡消失。 */
+  async function fetchIssues() {
+    var all = [], page = 1, ts = Date.now();
+    while (page <= 5) {
+      var r = await fetch(API + '?state=all&per_page=100&page=' + page + '&_t=' + ts,
         { headers: headers(), cache: 'no-store' });
       if (r.status === 403) throw new Error('API 限流，稍后再试');
       if (!r.ok) {
@@ -1403,7 +1406,16 @@
                 : '';
         throw new Error('HTTP ' + r.status + (why ? '（' + why + '）' : ''));
       }
-      var items = await r.json();
+      var part = await r.json();
+      all = all.concat(part);
+      if (part.length < 100) break;
+      page++;
+    }
+    return all;
+  }
+  async function refresh() {
+    try {
+      var items = await fetchIssues();
       render(items);
       $('statusLine').textContent = '中转库 ' + QUEUE + ' · 任务 ' + taskList(items).length
         + ' 条 · 设备 ' + devList(items).length + ' 台 · 上次刷新 '
