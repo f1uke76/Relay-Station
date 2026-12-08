@@ -64,9 +64,16 @@
   .badge.closed { background: #2b2b30; color: #8b919a; }
   .badge.unclaimed { background: #262b34; color: #9aa0a6; }
   .badge.queued, .badge.pausedFree { background: #17321f; color: #9fe0a8; }
-  .badge.st-start { background: #3a2b12; color: #ffcf9a; }
+  /* 设备控制状态：启动=绿、暂停=黄、停止=红 */
+  .badge.st-start { background: #17412c; color: #96e6b3; }
   .badge.st-pause { background: #3a3320; color: #ffd08a; }
-  .badge.st-stop { background: #2b2b30; color: #8b919a; }
+  .badge.st-stop { background: #4a2222; color: #ffab9f; }
+  /* 设备在线状态：在线=蓝、离线=灰，带小圆点 */
+  .badge.dev-on, .badge.dev-off { background: #123a6b; color: #9dc4ff; }
+  .badge.dev-off { background: #2b2b30; color: #8b919a; }
+  .badge.dev-on::before, .badge.dev-off::before {
+    content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+    margin-right: 5px; vertical-align: 1px; background: currentColor; }
   .name { font-size: 13px; font-weight: 600; color: #dfe4ea; word-break: break-all; margin-top: 8px;
           display: flex; align-items: center; gap: 6px; }
   .name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1194,6 +1201,9 @@
       html += '<div class="dev">'
         + '<div class="dev-head"><span class="dev-name">' + esc(d.model) + '</span>'
         + '<span class="badge st-' + stt + '">' + stName + '</span>'
+        + '<span class="badge dev-' + (on ? 'on' : 'off') + '" title="最后上报 '
+        + (Number(x.ts) ? esc(new Date(Number(x.ts)).toLocaleTimeString('zh-CN')) : '无')
+        + '">' + (on ? '在线' : '离线') + '</span>'
         + '<select class="badge devmax" data-devmax="1" data-n="' + n + '" aria-label="并发上限">'
         + opts + '</select>'
         + '</div>'
