@@ -1136,6 +1136,18 @@
         // 文件夹批量删除时子任务走 silent，只在父任务确认一次。
         if (!silent && !window.confirm('删除 #' + item.number + '？\n\n任务内容会被清空，槽位回到「空闲槽位」可被复用。')) return;
         await patchIssue(item.number, { title: '空闲槽位', body: '', state: 'open' });
+        // 子任务必须一起清空：缓存里没有的（分页边界、历史残留）也要清，
+        // 否则它们会一直占着槽位，等这个编号被新任务复用就变成「新任务的旧文件」。
+        try {
+          var allNow = await fetchIssues();
+          var kidsAll = allNow.filter(function (x) {
+            var f = folderChildOf(x.body);
+            return f && f.p === item.number;
+          });
+          for (var kk = 0; kk < kidsAll.length; kk++) {
+            await patchIssue(kidsAll[kk].number, { title: '空闲槽位', body: '', state: 'open' });
+          }
+        } catch (e2) { /* 子任务清理失败不影响父任务已删除 */ }
         if (!silent) {
           delete folderOpen[item.number];
           msg('已删除 #' + item.number + '，槽位回到「空闲槽位」');
@@ -1361,7 +1373,14 @@
         childNos[it.number] = f.p;
       }
     });
-    var roots = all.filter(function (it) { return !childNos[it.number]; });
+    // 父任务已不在队列里的子任务（历史残留）当顶层卡片显示。否则它会被「归到父任务号下」
+    // 吞掉：看不见、也删不掉；等父号被新任务复用，又会冒出来冒充新任务的子任务。
+    var present = {};
+    all.forEach(function (it) { present[it.number] = true; });
+    var roots = all.filter(function (it) {
+      var p = childNos[it.number];
+      return !p || !present[p];
+    });
 
     var html = '';
     var seq = 0;
