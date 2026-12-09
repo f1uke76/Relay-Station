@@ -459,6 +459,26 @@
     (flags || []).forEach(function (f) { out += f + '\n'; });
     return out;
   }
+  /**
+   * 原 body 里除 RDL 主标记以外的标记行（RDL-F 子任务身份 / RDL-TOR 文件列表 /
+   * RDL-PAUSE …），暂停、启动、重启时必须原样带回：
+   * 子任务丢了 RDL-F 就不再属于父任务，会被设备当成新的文件夹分享。
+   */
+  function keepMarks(body) {
+    var out = [], lines = String(body || '').split(/\r?\n/), i, s;
+    for (i = 0; i < lines.length; i++) {
+      s = lines[i].trim();
+      if (!s || s.indexOf('<!--RDL') !== 0) continue;
+      if (/^<!--RDL:\{/.test(s)) continue;        // 主标记由本次操作重写
+      if (s.indexOf('<!--RDL-DEV') === 0) continue;
+      if (out.indexOf(s) < 0) out.push(s);
+    }
+    return out;
+  }
+  /** 去掉暂停标记（启动 / 重启 / 取消时要清掉）。 */
+  function dropPause(a) {
+    return a.filter(function (f) { return f.indexOf('<!--RDL-PAUSE') !== 0; });
+  }
   function extend(a, b) {
     var o = {}, k;
     for (k in a) o[k] = a[k];
@@ -1064,8 +1084,8 @@
     if (!token) { msg('需要先配置主令牌', true); return; }
     var st = rdl(item.body) || {};
     var first = rawFirstLine(item.body);
-    var cur = { s: st.s || 'queued', p: Number(st.p) || 0, done: Number(st.done) || 0,
-                total: Number(st.total) || 0, ts: Number(st.ts) || 0, dev: String(st.dev || '') };
+    var marks = keepMarks(item.body);              // RDL-F / RDL-TOR 必须原样带回
+    var cur = extend({ s: 'queued', p: 0 }, st);    // 保留 name / sp / path 等全部字段
     // 文件夹父任务：同一动作先对每个子任务执行一遍（静默，不重复弹确认），再对父任务执行
     var kids = (cache || []).filter(function (x) {
       var f = folderChildOf(x.body);
@@ -1079,29 +1099,37 @@
     try {
       if (act === 'pause') {
         // 暂停：保留认领与已下载分片，写 paused + PAUSE 标记
+        var np = extend(cur, { s: 'paused' });
+        delete np.e;
         await patchIssue(item.number, { state: 'open',
-          body: taskBody(first, extend(cur, { s: 'paused' }), ['<!--RDL-PAUSE-->']) });
+          body: taskBody(first, np, dropPause(marks).concat(['<!--RDL-PAUSE-->'])) });
         msg(cur.dev ? '已暂停：回到「暂停中」，分片保留'
                     : '已暂停：回到「暂停队列」，分片保留');
       } else if (act === 'start') {
         // 启动：保留认领（暂停中 → 下载中）或保持未认领（暂停队列 → 队列中）
+        var ns = extend(cur, { s: 'queued' });
+        delete ns.e;
         await patchIssue(item.number, { state: 'open',
-          body: taskBody(first, extend(cur, { s: 'queued' }), []) });
+          body: taskBody(first, ns, dropPause(marks)) });
         msg(cur.dev ? '已启动：回到「下载中」，保留已下载进度'
                     : '已启动：回到「队列中」，等设备认领');
       } else if (act === 'cancel') {
         // 取消：进度归零、解除认领，回到队列中（未认领）
+        var nc = extend(cur, { s: 'queued', p: 0, dev: '' });
+        delete nc.e;
         await patchIssue(item.number, { state: 'open',
-          body: taskBody(first, extend(cur, { s: 'queued', p: 0, dev: '' }), []) });
+          body: taskBody(first, nc, dropPause(marks)) });
         msg('已取消：回到「队列中」，进度归零');
       } else if (act === 'restart') {
         // 重启：已完成从 0 开始，失败保留断点；都解除认领
         var done = Number(cur.done) || 0, total = Number(cur.total) || 0;
         var reset = cur.s === 'done' || (total > 0 && done >= total);
+        var nr = extend(cur, {
+          s: 'queued', dev: '', p: reset ? 0 : cur.p, done: reset ? 0 : cur.done,
+          total: reset ? 0 : cur.total });
+        delete nr.e;
         await patchIssue(item.number, { state: 'open',
-          body: taskBody(first, extend(cur, {
-            s: 'queued', dev: '', p: reset ? 0 : cur.p, done: reset ? 0 : cur.done,
-            total: reset ? 0 : cur.total }), []) });
+          body: taskBody(first, nr, dropPause(marks)) });
         msg('已重启：回到「队列中」');
       } else if (act === 'delete') {
         // 删除：二次确认后清空 issue 内容，槽位回到「空闲槽位」可复用。
