@@ -64,6 +64,8 @@
   .badge.closed { background: #2b2b30; color: #8b919a; }
   .badge.unclaimed { background: #262b34; color: #9aa0a6; }
   .badge.queued, .badge.pausedFree { background: #17321f; color: #9fe0a8; }
+  /* 解析中：设备正在列文件、拆子任务，还没开始下载（解析与认领分离后的中间态） */
+  .badge.parsing { background: #2b2340; color: #c3b0ff; }
   /* 设备控制状态：启动=绿、暂停=黄、停止=红 */
   .badge.st-start { background: #17412c; color: #96e6b3; }
   .badge.st-pause { background: #3a3320; color: #ffd08a; }
@@ -297,6 +299,7 @@
       <select id="fStatus" aria-label="按状态筛选">
         <option value="all">全部状态</option>
         <option value="queued">队列中</option>
+        <option value="parsing">解析中</option>
         <option value="pausedFree">暂停队列</option>
         <option value="downloading">下载中</option>
         <option value="paused">暂停中</option>
@@ -1174,6 +1177,8 @@
                  : { key: 'pausedFree', label: '暂停队列', data: s };
     }
     if (k === 'downloading') return { key: 'downloading', label: '下载中', data: s };
+    // 解析中：设备已占位在列文件，还没开始下载（解析与认领已经分离）
+    if (k === 'parsing') return { key: 'parsing', label: '解析中', data: s };
     if (k === 'done') return { key: 'done', label: '已完成', data: s };
     if (k === 'failed') return { key: 'failed', label: '失败', data: s };
     // 文件夹父任务（folder）与未开始的子任务（skip）按「队列中」显示；
