@@ -611,6 +611,17 @@
   function fileIconSvg(name) {
     return '<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="' + fileIconPath(name) + '"/></svg>';
   }
+  /** 文件夹子任务显示名：优先取父任务 RDL-TOR 文件列表里对应序号的真实文件名。
+   *  未开始下载的子任务 RDL.name 还是父任务名（如 "s01"），直接用会让多个子任务重名。 */
+  function childName(c, tor) {
+    var f = folderChildOf(c.body);
+    if (f && tor && tor.files && f.i != null) {
+      for (var i = 0; i < tor.files.length; i++) {
+        if (tor.files[i].i === f.i && tor.files[i].n) return tor.files[i].n;
+      }
+    }
+    return taskName(c);
+  }
   /** 文件夹图标（Material folder）：文件夹任务的父行专用。 */
   function folderIconSvg() {
     return '<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="'
@@ -1409,7 +1420,7 @@
         if (open) {
           kids.forEach(function (c, ci) {
             html += taskCardHtml(c, (ci + 1), devs, { child: true,
-              lastChild: ci === kids.length - 1, name: taskName(c) });
+              lastChild: ci === kids.length - 1, name: childName(c, tor) });
           });
         }
       } else {
