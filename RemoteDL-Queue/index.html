@@ -611,17 +611,6 @@
   function fileIconSvg(name) {
     return '<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="' + fileIconPath(name) + '"/></svg>';
   }
-  /** 文件夹子任务显示名：优先取父任务 RDL-TOR 文件列表里对应序号的真实文件名。
-   *  未开始下载的子任务 RDL.name 还是父任务名（如 "s01"），直接用会让多个子任务重名。 */
-  function childName(c, tor) {
-    var f = folderChildOf(c.body);
-    if (f && tor && tor.files && f.i != null) {
-      for (var i = 0; i < tor.files.length; i++) {
-        if (tor.files[i].i === f.i && tor.files[i].n) return tor.files[i].n;
-      }
-    }
-    return taskName(c);
-  }
   /** 文件夹图标（Material folder）：文件夹任务的父行专用。 */
   function folderIconSvg() {
     return '<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true"><path d="'
@@ -1005,7 +994,8 @@
     var label = shareLabel(url);
     var st = { s: 'queued', p: 0 };
     if (title) st.name = title;
-    var line = 'ADD ' + url + ' #' + tag();
+    var tg = tag();
+    var line = 'ADD ' + url + ' #' + tg;
     var body = line + '\n<!--RDL:' + JSON.stringify(st) + '-->\n';
     var issueTitle = title ? ('DL ' + title).slice(0, 80)
       : 'DL ' + new Date().toISOString().slice(0, 16).replace('T', ' ');
@@ -1025,6 +1015,21 @@
         var pr = await fetch(API + '/' + free.number, { method: 'PATCH', headers: headers(),
           body: JSON.stringify({ title: issueTitle, body: body, state: 'open' }) });
         if (!pr.ok) throw new Error('HTTP ' + pr.status);
+        // 回读确认：App 端也可能同时抢这个槽位。抢输了改成新建，
+        // 不能让自己的任务覆盖掉别人刚写进去的内容。
+        var mine = true;
+        try {
+          var back = await (await fetch(API + '/' + free.number + '?_t=' + Date.now(),
+            { headers: headers(), cache: 'no-store' })).json();
+          mine = String(back.title || '').trim() === issueTitle
+            && String(back.body || '').indexOf('#' + tg) >= 0;
+        } catch (e3) { mine = true; }          // 回读失败按成功处理，别重复建
+        if (!mine) {
+          free = null;
+          var r2 = await fetch(API, { method: 'POST', headers: headers(),
+            body: JSON.stringify({ title: issueTitle, body: body }) });
+          if (!r2.ok) throw new Error('HTTP ' + r2.status);
+        }
       } else {
         var r = await fetch(API, { method: 'POST', headers: headers(),
           body: JSON.stringify({ title: issueTitle, body: body }) });
@@ -1420,7 +1425,7 @@
         if (open) {
           kids.forEach(function (c, ci) {
             html += taskCardHtml(c, (ci + 1), devs, { child: true,
-              lastChild: ci === kids.length - 1, name: childName(c, tor) });
+              lastChild: ci === kids.length - 1, name: taskName(c) });
           });
         }
       } else {
