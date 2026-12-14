@@ -1,16 +1,16 @@
 {
-  "updated": 1797222940563,
+  "updated": 1797223000621,
   "online": false,
   "version": "1.6.1",
   "profile": "workbuddy-cn",
   "current": {
-    "uid": "f8a2637c-7335-48d6-ae16-bc7dd3bec37b",
-    "nickname": "123456789",
-    "phone": "177****5463",
-    "uin": "330148386524",
+    "uid": "7c980173-3da8-4d0f-ab85-3a383a9ffff0",
+    "nickname": "Haowen",
+    "phone": "137****2144",
+    "uin": "330126928396",
     "type": "personal",
     "enterpriseName": "",
-    "tokenExpiresAt": 1799630911612,
+    "tokenExpiresAt": 1799628555187,
     "authValid": true
   },
   "accounts": [
