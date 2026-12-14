@@ -22,3 +22,19 @@ WorkBuddy Agent 代 f1uke76 维护 · 改动前先读 `AGENTS.md`
    地址：`http://<电脑IP>:47833/m/`。WorkDaddy daemon 本体保持上游原版、只监听 `127.0.0.1:47832`。
 
 两种通道界面完全一致，状态与本地面板同步。当前版本：**1.0（旁路控制架构）**。
+
+## 托管位置（以及"看到旧版"怎么办）
+
+- **托管在哪**：本仓库 `f1uke76/Relay-Station` 的 `main` 分支，GitHub Pages 直接发布仓库根目录，
+  页面在 `wbs-panel/` 子目录下。没有第二个"旧面板"地址，仓库里的 `wbs-panel/index.html` 就是线上唯一入口。
+- **页面地址**：https://f1uke76.github.io/Relay-Station/wbs-panel/
+- **版本自证**：页面底部固定有一行 `build 20261214 · 旁路架构 v1.0`。
+  看不到这行，说明浏览器/手机加载的是缓存，不是仓库里的旧文件。
+- **强制刷新**：电脑 `Ctrl+Shift+R`；手机清一次站点数据或换无痕窗口。
+  `index.html` 里的静态资源已带 `?v=20261214`，刷新一次即可换掉旧 `app.js`。
+
+## 服务栈自启
+
+电脑侧四个进程（daemon / watchdog / control-bridge / relay）由 `stack-supervisor.js` 统一保活，
+并注册了登录自启任务 `WorkDaddy Stack`。手动拉起或诊断用 `Start-WorkDaddy-Stack.cmd`。
+守护只做"端口探测 + 缺谁补谁"，不修改 `daemon.js`、不改监听地址、不接管任何原生路由。
