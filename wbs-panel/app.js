@@ -390,7 +390,28 @@
 
   function bootRelay() {
     els.modeLabel.textContent = 'GitHub 中转';
-    relayRefresh().catch(function (e) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'web-mini-btn';
+    btn.textContent = '刷新';
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      toast('已请求刷新，约 10 秒后更新');
+      relayCommand('REFRESH').catch(function (e) { toast('刷新失败：' + e.message); })
+        .then(function () {
+          setTimeout(function () {
+            if (getPat()) relayRefresh().catch(function () {});
+            btn.disabled = false;
+          }, 9000);
+        });
+    });
+    if (!els.syncLabel.parentNode.querySelector('.web-mini-btn')) {
+      els.syncLabel.parentNode.appendChild(btn);
+    }
+    relayRefresh().then(function () {
+      // 状态超过 3 分钟没更新，主动让电脑侧回写一次。
+      if (state.updated && Date.now() - state.updated > 180000) relayCommand('REFRESH').catch(function () {});
+    }).catch(function (e) {
       toast(e.message || '读取状态失败', 3000);
       setConn('warn', '等待状态');
     });
