@@ -1,0 +1,28 @@
+{
+  "updated": 1797223060597,
+  "online": false,
+  "version": "1.6.1",
+  "profile": "workbuddy-cn",
+  "current": {
+    "uid": "f8a2637c-7335-48d6-ae16-bc7dd3bec37b",
+    "nickname": "123456789",
+    "phone": "177****5463",
+    "uin": "330148386524",
+    "type": "personal",
+    "enterpriseName": "",
+    "tokenExpiresAt": 1799630911612,
+    "authValid": true
+  },
+  "accounts": [
+    {
+      "uid": "f8a2637c-7335-48d6-ae16-bc7dd3bec37b",
+      "nickname": "123456789",
+      "phone": "177****5463",
+      "uin": "330148386524",
+      "type": "personal",
+      "enterpriseName": "",
+      "tokenExpiresAt": 1799630911612,
+      "authValid": true
+    }
+  ]
+}
